@@ -1,0 +1,59 @@
+# Бинарники и артефакты
+*.exe
+*.dll
+*.so
+*.dylib
+*.pyd
+*.pyc
+*.pdb
+*.test
+*.out
+*.o
+*.a
+
+# Python
+__pycache__/
+.venv/
+venv/
+env/
+ENV/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+
+# Go
+target/
+vendor/
+go.work.sum
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Логи и временные данные
+*.log
+logs/
+tmp/
+temp/
+
+# Секреты
+.env
+.env.local
+secrets/
+*.pem
+*.key
+
+# Docker volumes
+data/
+nats-data/
+redis-data/
