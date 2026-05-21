@@ -1,0 +1,124 @@
+services:
+  # ───────────────────────── Инфраструктура ─────────────────────────
+  nats:
+    image: nats:2.10-alpine
+    container_name: lab13-nats
+    command: ["-js", "-m", "8222"]
+    ports:
+      - "4222:4222"   # клиентский протокол
+      - "8222:8222"   # HTTP monitoring
+    networks: [scoring-net]
+
+  redis:
+    image: redis:7-alpine
+    container_name: lab13-redis
+    ports:
+      - "6379:6379"
+    networks: [scoring-net]
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.55
+    container_name: lab13-jaeger
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    ports:
+      - "16686:16686"  # Jaeger UI
+      - "4317:4317"    # OTLP gRPC
+      - "4318:4318"    # OTLP HTTP
+    networks: [scoring-net]
+
+  # ───────────────────────── Go-агенты ─────────────────────────
+  data-collector:
+    build:
+      context: ./agents/data-collector
+    container_name: lab13-collector
+    environment:
+      - NATS_URL=nats://nats:4222
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
+      - AGENT_ID=collector-1
+    depends_on: [nats, jaeger]
+    networks: [scoring-net]
+
+  income-analyzer:
+    build:
+      context: ./agents/income-analyzer
+    container_name: lab13-income
+    environment:
+      - NATS_URL=nats://nats:4222
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
+      - AGENT_ID=income-1
+    depends_on: [nats, jaeger]
+    networks: [scoring-net]
+
+  risk-evaluator:
+    build:
+      context: ./agents/risk-evaluator
+    environment:
+      - NATS_URL=nats://nats:4222
+      - REDIS_URL=redis:6379
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
+      # AGENT_ID и SKILL подставляются для каждой реплики
+    depends_on: [nats, redis, jaeger]
+    networks: [scoring-net]
+    deploy:
+      replicas: 2
+
+  decision-maker:
+    build:
+      context: ./agents/decision-maker
+    container_name: lab13-decision
+    environment:
+      - NATS_URL=nats://nats:4222
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
+      - AGENT_ID=decision-1
+    depends_on: [nats, jaeger]
+    networks: [scoring-net]
+
+  # ───────────────────────── Python-сервисы ─────────────────────────
+  llm-explainer:
+    build:
+      context: ./agents/llm-explainer
+    container_name: lab13-llm
+    environment:
+      - NATS_URL=nats://nats:4222
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
+      - LLM_PROVIDER=${LLM_PROVIDER:-stub}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_MODEL=${LLM_MODEL:-deepseek-chat}
+      - OLLAMA_URL=${OLLAMA_URL:-http://host.docker.internal:11434}
+    depends_on: [nats, jaeger]
+    networks: [scoring-net]
+
+  orchestrator:
+    build:
+      context: ./orchestrator
+    container_name: lab13-orchestrator
+    environment:
+      - NATS_URL=nats://nats:4222
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
+      - DOCKER_HOST=unix:///var/run/docker.sock
+      - SCALE_THRESHOLD=5
+      - SCALE_MAX_REPLICAS=5
+      - SCALE_TARGET_SERVICE=lab13-risk-evaluator
+    ports:
+      - "8000:8000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on: [nats, jaeger]
+    networks: [scoring-net]
+
+  dashboard:
+    build:
+      context: ./dashboard
+    container_name: lab13-dashboard
+    environment:
+      - ORCHESTRATOR_URL=http://orchestrator:8000
+      - NATS_URL=nats://nats:4222
+    ports:
+      - "8501:8501"
+    depends_on: [orchestrator]
+    networks: [scoring-net]
+
+networks:
+  scoring-net:
+    driver: bridge
